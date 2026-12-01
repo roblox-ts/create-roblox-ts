@@ -68,12 +68,13 @@ function cmd(cmdStr: string, cwd: string) {
 		const [command, ...args] = cmdStr.split(" ");
 		const childProcess = spawn(command, args, { cwd, shell: true });
 		let output = "";
+		let errorOutput = "";
 		childProcess.stdout.on("data", data => (output += data));
-		childProcess.stderr.on("data", data => (output += data));
+		childProcess.stderr.on("data", data => (errorOutput += data));
 		childProcess.on("close", code =>
 			code === 0
 				? resolve(output)
-				: reject(new InitError(`Command "${cmdStr}" exited with code ${code}\n\n${output}`)),
+				: reject(new InitError(`Command "${cmdStr}" exited with code ${code}\n\n${output}${errorOutput}`)),
 		);
 		childProcess.on("error", reject);
 	});
@@ -81,8 +82,20 @@ function cmd(cmdStr: string, cwd: string) {
 
 const GIT_IGNORE = ["/node_modules", "/out", "/include", "*.tsbuildinfo"];
 
+async function getTypeScriptVersion(packageManager: PackageManager, compilerPackage: string, cwd: string) {
+	const command = packageManager === PackageManager.Yarn ? "yarn info" : `${packageManager} view`;
+	const result = await cmd(`${command} ${compilerPackage} dependencies.typescript --json`, cwd);
+	const metadata = JSON.parse(result);
+	const version = packageManager === PackageManager.Yarn ? metadata.data : metadata;
+	if (typeof version !== "string" || !version) {
+		throw new InitError(`Could not determine the TypeScript dependency of ${compilerPackage}.`);
+	}
+	return version;
+}
+
 async function init(argv: yargs.Arguments<InitOptions>, initMode: InitMode) {
 	const compilerVersion = argv.compilerVersion;
+	const compilerPackage = compilerVersion ? `roblox-ts@${compilerVersion}` : "roblox-ts";
 
 	const { dir = argv.dir } = await prompts(
 		[
@@ -225,6 +238,10 @@ async function init(argv: yargs.Arguments<InitOptions>, initMode: InitMode) {
 	await benchmark("Initializing package.json..", async () => {
 		await cmd(selectedPackageManager.init, cwd);
 		const pkgJson = await fs.readJson(paths.packageJson);
+		pkgJson.devDependencies = {
+			...pkgJson.devDependencies,
+			typescript: await getTypeScriptVersion(packageManager, compilerPackage, cwd),
+		};
 		pkgJson.scripts = {
 			build: "rbxtsc",
 			watch: "rbxtsc -w",
@@ -256,10 +273,9 @@ async function init(argv: yargs.Arguments<InitOptions>, initMode: InitMode) {
 
 	await benchmark("Installing dependencies..", async () => {
 		const devDependencies = [
-			"roblox-ts" + (compilerVersion ? `@${compilerVersion}` : ""),
+			compilerPackage,
 			"@rbxts/compiler-types" + (compilerVersion ? `@compiler-${compilerVersion}` : ""),
 			"@rbxts/types",
-			"typescript",
 		];
 
 		if (prettier) {
