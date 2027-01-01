@@ -27,3 +27,9 @@ jobs:
 
       - name: Create template project
         run: node ./create-roblox-ts/out/index.js ${{ matrix.type }} -y --dir project
+
+      - name: Verify the generated Rojo package
+        if: matrix.type == 'package'
+        working-directory: project
+        shell: bash
+        run: npm pack --dry-run --ignore-scripts --json | node ../create-roblox-ts/tests/package-template.cjs

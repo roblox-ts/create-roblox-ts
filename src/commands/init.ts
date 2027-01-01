@@ -80,6 +80,7 @@ function cmd(cmdStr: string, cwd: string) {
 }
 
 const GIT_IGNORE = ["/node_modules", "/out", "/include", "*.tsbuildinfo"];
+const PACKAGE_ROJO_PROJECT = "default.project.json";
 
 async function init(argv: yargs.Arguments<InitOptions>, initMode: InitMode) {
 	const compilerVersion = argv.compilerVersion;
@@ -233,7 +234,7 @@ async function init(argv: yargs.Arguments<InitOptions>, initMode: InitMode) {
 			pkgJson.name = RBXTS_SCOPE + "/" + pkgJson.name;
 			pkgJson.main = "out/init.lua";
 			pkgJson.types = "out/index.d.ts";
-			pkgJson.files = ["out", "!**/*.tsbuildinfo"];
+			pkgJson.files = ["out", PACKAGE_ROJO_PROJECT, "!**/*.tsbuildinfo"];
 			pkgJson.publishConfig = { access: "public" };
 			pkgJson.scripts.prepublishOnly = selectedPackageManager.build;
 		}
@@ -371,6 +372,14 @@ async function init(argv: yargs.Arguments<InitOptions>, initMode: InitMode) {
 
 	await benchmark("Copying template files..", async () => {
 		await fs.copy(templateDir, cwd);
+		if (template === InitMode.Package) {
+			const projectPath = path.join(cwd, PACKAGE_ROJO_PROJECT);
+			const project = await fs.readJson(projectPath);
+			const { name } = await fs.readJson(paths.packageJson);
+			// Older compiler resolvers require a name even though Rojo can infer it
+			project.name = name.slice(RBXTS_SCOPE.length + 1);
+			await fs.outputJson(projectPath, project, { spaces: "\t" });
+		}
 	});
 
 	if (!argv.skipBuild) {
